@@ -1,0 +1,77 @@
+name: Build, Push, and Deploy
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set short SHA tag
+        id: meta
+        run: echo "short_sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/project3-frontend:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/project3-frontend:${{ steps.meta.outputs.short_sha }}
+
+      - name: Build and push dotnet-api
+        uses: docker/build-push-action@v6
+        with:
+          context: ./dotnet-api
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/project3-dotnet-api:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/project3-dotnet-api:${{ steps.meta.outputs.short_sha }}
+
+      - name: Build and push go-api
+        uses: docker/build-push-action@v6
+        with:
+          context: ./go-api
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/project3-go-api:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/project3-go-api:${{ steps.meta.outputs.short_sha }}
+
+      - name: Build and push nginx
+        uses: docker/build-push-action@v6
+        with:
+          context: ./nginx
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/project3-nginx:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/project3-nginx:${{ steps.meta.outputs.short_sha }}
+
+  deploy:
+    needs: build-and-push
+    runs-on: self-hosted
+    steps:
+      - name: Checkout latest code
+        uses: actions/checkout@v4
+
+      - name: Log in to Docker Hub on runner
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Pull images and redeploy stack
+        run: |
+          docker compose pull || true
+          docker compose up -d --build
